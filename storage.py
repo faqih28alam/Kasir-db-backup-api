@@ -1,5 +1,6 @@
 import os
 import re
+import shutil
 from datetime import datetime
 from pathlib import Path
 from typing import List
@@ -47,6 +48,15 @@ def _prune(client_id: str) -> None:
 def list_backups(client_id: str) -> List[dict]:
     files = sorted(client_dir(client_id).glob("cashier_*.db"), reverse=True)
     return [_info(f) for f in files]
+
+
+def delete_client(client_id: str) -> None:
+    base = DATA_DIR.resolve()
+    d = (base / client_id).resolve()
+    if base not in d.parents:
+        raise ValueError("Invalid client_id")
+    if d.exists():
+        shutil.rmtree(d)
 
 
 def resolve_backup_path(client_id: str, filename: str) -> Path:

@@ -25,3 +25,8 @@ class BackupInfo(BaseModel):
     filename: str
     size: int
     created_at: str
+
+
+class ClientOut(BaseModel):
+    client_id: str
+    created_at: str

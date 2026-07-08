@@ -16,7 +16,7 @@ import storage
 from auth import create_token, get_current_client, hash_password, verify_password
 from db import get_conn, init_db
 from limiter import limiter
-from schemas import BackupInfo, ChangePasswordRequest, ClientCreate, LoginRequest, TokenOut
+from schemas import BackupInfo, ChangePasswordRequest, ClientCreate, ClientOut, LoginRequest, TokenOut
 
 ADMIN_SECRET = os.getenv("ADMIN_SECRET", "")
 
@@ -55,6 +55,30 @@ def create_client(payload: ClientCreate):
     conn.commit()
     conn.close()
     return {"client_id": payload.client_id}
+
+
+@app.get("/admin/clients", response_model=list[ClientOut], dependencies=[Depends(require_admin)])
+def list_clients():
+    conn = get_conn()
+    rows = conn.execute("SELECT client_id, created_at FROM clients ORDER BY created_at DESC").fetchall()
+    conn.close()
+    return [ClientOut(**dict(row)) for row in rows]
+
+
+@app.delete("/admin/clients/{client_id}", status_code=status.HTTP_204_NO_CONTENT, dependencies=[Depends(require_admin)])
+def delete_client(client_id: str):
+    conn = get_conn()
+    existing = conn.execute("SELECT 1 FROM clients WHERE client_id = ?", (client_id,)).fetchone()
+    if not existing:
+        conn.close()
+        raise HTTPException(status_code=404, detail="client_id not found")
+    conn.execute("DELETE FROM clients WHERE client_id = ?", (client_id,))
+    conn.commit()
+    conn.close()
+    try:
+        storage.delete_client(client_id)
+    except ValueError:
+        raise HTTPException(status_code=400, detail="Invalid client_id")
 
 
 @app.post("/auth/login", response_model=TokenOut)

@@ -2,7 +2,7 @@
 
 A small multi-tenant backup service for [Cashier_App_Renal](https://github.com/faqih28alam/Cashier_App_Renal) deployments. Each client's POS install can push its `cashier.db` here for safekeeping, list its own backup history, and pull one down again if their machine dies or the local database gets corrupted.
 
-Meant to run as a standalone FastAPI service on Railway, separate from any client's local install.
+Meant to run as a standalone FastAPI service, separate from any client's local install. Currently deployed on a Tencent Cloud Lighthouse VM — see [Server cheat sheet](#server-cheat-sheet) below.
 
 ## How it works
 
@@ -18,6 +18,8 @@ Meant to run as a standalone FastAPI service on Railway, separate from any clien
 |---|---|---|---|
 | GET | `/health` | none | Health check |
 | POST | `/admin/clients` | `X-Admin-Key` header | Provision a new client (`client_id`, `password`) |
+| GET | `/admin/clients` | `X-Admin-Key` header | List all registered clients |
+| DELETE | `/admin/clients/{client_id}` | `X-Admin-Key` header | Remove a client's account and delete their stored backups |
 | POST | `/auth/login` | none (rate-limited 5/min) | `client_id` + `password` → JWT |
 | POST | `/auth/change-password` | Bearer token | `old_password` + `new_password` |
 | POST | `/backup` | Bearer token | Multipart upload of `cashier.db` |
@@ -45,6 +47,61 @@ uvicorn main:app --reload --port 8090
 | `TOKEN_EXPIRE_DAYS` | JWT lifetime in days (default 180) |
 | `DATA_DIR` | Where backup files are stored (default `./data/backups`) |
 | `META_DB_PATH` | Path to the small SQLite metadata DB holding client accounts (default `./data/meta.db`) |
+
+## Server cheat sheet
+
+Live instance: Tencent Cloud Lighthouse, Ubuntu 24.04, Jakarta region.
+
+- **SSH:** `ssh ubuntu@43.129.36.44`
+- **App path:** `/home/ubuntu/Faqih/Kasir-db-backup-api`
+- **Public URL:** `http://43.129.36.44:8000` (docs at `/docs`)
+- **Process manager:** systemd unit `backup-kasir-api`
+
+### Service commands
+```bash
+sudo systemctl status backup-kasir-api    # check state
+sudo systemctl restart backup-kasir-api   # restart (e.g. after deploying new code)
+sudo systemctl stop backup-kasir-api
+sudo systemctl disable backup-kasir-api   # stop it from auto-starting on reboot
+sudo systemctl enable backup-kasir-api    # re-enable auto-start on reboot
+sudo journalctl -u backup-kasir-api -f    # live logs
+```
+
+### What's running on the server
+```bash
+sudo ss -tulpn                                          # port → process
+systemctl list-units --type=service --state=running     # service name → status
+```
+
+### Deploying new code
+```bash
+cd ~/Faqih/Kasir-db-backup-api
+git pull
+source venv/bin/activate
+pip install -r requirements.txt   # only if dependencies changed
+sudo systemctl restart backup-kasir-api
+```
+
+### Firewall
+Port 8000/TCP is opened for all IPv4 in the Lighthouse console under the instance's Firewall rules.
+
+### systemd unit file
+`/etc/systemd/system/backup-kasir-api.service`:
+```ini
+[Unit]
+Description=Backup Kasir API
+After=network.target
+
+[Service]
+User=ubuntu
+WorkingDirectory=/home/ubuntu/Faqih/Kasir-db-backup-api
+ExecStart=/home/ubuntu/Faqih/Kasir-db-backup-api/venv/bin/uvicorn main:app --host 0.0.0.0 --port 8000
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
+```
 
 ## Deploying on Railway
 
